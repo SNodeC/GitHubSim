@@ -32,7 +32,9 @@ Each invocation initializes its own socket-only MariaDB, creates fresh RSA and H
 
 ## Build and test
 
-Use CMake 3.20+, a C++20 compiler, Ninja, SNode.C with its Express HTTP/TLS servers, TLS HTTP client and MariaDB adapter, and the snodec-auth version accepted by the current core-ci checkout. Install their CMake packages in the normal search path or set `CMAKE_PREFIX_PATH`. Other development dependencies are OpenSSL, nlohmann-json, libgit2, LibYAML and pkg-config. libgit2 reads local trees, blobs and peeled tags. LibYAML parses unexecuted Actions workflows.
+Use CMake 3.20+, a C++20 compiler, Ninja, SNode.C with its Express HTTP/TLS servers, TLS HTTP client and MariaDB adapter, and the snodec-auth version accepted by the current core-ci checkout. Install their CMake packages in the normal search path or set `CMAKE_PREFIX_PATH`. Other development dependencies are OpenSSL, nlohmann-json, libgit2, LibYAML and pkg-config.
+
+CMake finds the libgit2 development files through `pkg-config`. The repository loader uses libgit2 synchronously, only at startup. It reads committed files at the locally recorded default-branch tip and resolves tags to commits without fetching or switching branches. LibYAML parses the workflow files from that snapshot.
 
 The launcher and integration tests use Linux, Bash, GNU coreutils, git, MariaDB server and client tools, openssl, curl, jq, ripgrep and flock. The connection checks also use strace.
 
