@@ -112,3 +112,7 @@ The launcher writes a complete SNode.C config file. To inspect it or the event l
 Use the framework’s `local.host` and `local.port` settings on `githubsim` (TLS, default 127.0.0.1:9443) or `githubsim-http` (HTTP, default 127.0.0.1:9080). TLS uses `[githubsim.tls]` with `cert` and `cert-key`. The launcher supplies a self-signed certificate with localhost DNS and IP subject alternative names.
 
 Events carry Unix timestamps in seconds. Use `dispatch`, `run_created`, `phase`, `claim`, `report`, `publication` and `outcome` to follow a run from dispatch to its feed receipt. For example, `jq -c 'select(.event=="publication") | {timestamp,publication,head}' events.jsonl` shows when each simulated feed head became visible.
+
+## Licence
+
+GitHubSim follows core-ci in leaving the project-wide licence unspecified. The three SNode.C formatting modules in [cmake/](cmake/) each carry Volker Christian’s copyright notice and the LGPL version 3 or later and MIT licence notices.
