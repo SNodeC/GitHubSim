@@ -74,12 +74,15 @@ namespace githubsim {
 
     void Simulator::middleware(express::Router& router) {
         router.use([this](const Req& req, const Res& res, express::Next& next) {
+            const bool repository = req->path.starts_with("/repos/");
+            std::uniform_real_distribution<double> milliseconds(timing.delayMin, timing.deterministic ? timing.delayMin : timing.delayMax);
+
             core::timer::Timer::singleshotTimer(
-                [this, req, res, next] {
+                [this, req, res, next, repository] {
                     try {
                         const auto& bearer = req->get("Authorization");
-                        if (req->path.starts_with("/repos/") && (!bearer.starts_with("Bearer ") || !tokens.contains(bearer.substr(7)) ||
-                                                                 tokens.at(bearer.substr(7)) <= epochSeconds())) {
+                        if (repository && (!bearer.starts_with("Bearer ") || !tokens.contains(bearer.substr(7)) ||
+                                           tokens.at(bearer.substr(7)) <= epochSeconds())) {
                             answer(res, 401, {{"message", "installation token required"}});
                         } else {
                             next();
@@ -90,12 +93,8 @@ namespace githubsim {
                         answer(res, 400, {{"message", e.what()}});
                     }
                 },
-                draw(timing.delayMin, timing.deterministic ? timing.delayMin : timing.delayMax) / 1000);
+                repository || req->path.starts_with("/app/") ? milliseconds(random) / 1000 : 0);
         });
-    }
-
-    double Simulator::draw(double low, double high) {
-        return std::uniform_real_distribution<double>(low, high)(random);
     }
 
     void Simulator::event(std::string name, Json facts) {

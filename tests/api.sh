@@ -23,8 +23,8 @@ checkouts="$group"
 callback-url="https://localhost:20467"
 callback-secret-file="$state/secret"
 event-log="$state/events"
-api-min-ms=1
-api-max-ms=1
+api-min-ms=1000
+api-max-ms=1000
 deterministic=true
 job-min-ms=140000
 job-max-ms=140000
@@ -53,6 +53,22 @@ until "${curlLocal[@]}" "$origin/" >/dev/null 2>&1; do
     ((++i < 100)) || { cat "$state/log"; exit 1; }
     sleep .05
 done
+check_timing(){
+    local path=$1 status=$2 kind=$3
+    shift 3
+    "${curlLocal[@]}" -o "$state/body" -w '%{http_code} %{time_starttransfer}\n' "$origin$path" "$@" |
+        awk -v path="$path" -v status="$status" -v kind="$kind" '{
+            print path, $1, $2 "s"
+            exit !($1 == status && (kind == "github" ? $2 >= 0.95 : $2 < 0.8))
+        }'
+}
+check_timing /oauth2/authorize 404 local
+check_timing /oauth2/token 400 local -d 'grant_type=invalid'
+check_timing /oauth2/introspect 200 local -d 'token=invalid'
+jq -e '.active == false' "$state/body" >/dev/null
+check_timing /app/installations/42/access_tokens 401 github -X POST
+check_timing /repos/SNodeC/Packages/git/ref/heads/feed 401 github
+
 b64(){ openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 now=$(date +%s)
 header=$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | b64)

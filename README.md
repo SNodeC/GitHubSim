@@ -85,7 +85,7 @@ Rules use shell-style label patterns. The last matching rule wins within each li
 | --- | --- | --- |
 | `seed` | 1 | Unsigned 32-bit seed |
 | `deterministic` | false | Use minimum configured durations and disable timing jitter |
-| `api-min-ms`, `api-max-ms` | 2000, 3000 | Uniform delay before handling each API request |
+| `api-min-ms`, `api-max-ms` | 2000, 3000 | Uniform delay for GitHub App and repository API requests, including feed reads. Local OAuth requests have no artificial delay. |
 | `job-min-ms`, `job-max-ms` | 15000, 60000 | Bounds on total simulated phase time with default rules. Each unknown step gets an equal share of these bounds. Network, callbacks and scheduler waiting add wall time. |
 | `phase-ms` | empty | Comma-separated `step-pattern:milliseconds` overrides |
 | `phase-jitter` | 15 | Maximum percentage variation above or below a phase override |

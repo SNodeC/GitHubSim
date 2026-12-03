@@ -55,7 +55,6 @@ namespace githubsim {
         std::map<uint64_t, std::deque<Run>> runs;
         std::function<void(Run&, Finished)> onPhase;
         std::map<std::string, int64_t> tokens;
-        double draw(double low, double high);
         void advance(Run& run);
         void finish(Run& run, const std::string& conclusion);
         const Repository& repo(const Req& req) const;
