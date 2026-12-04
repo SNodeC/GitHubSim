@@ -207,6 +207,8 @@ namespace githubsim {
                 }
             }
         } else {
+            const auto prior = ledgers.at(head).value("result", Json::object()).value("publication", Json());
+            require(plan.at("predecessor") == prior, "ledger predecessor mismatch");
             auto entries = ledgers.at(head).value("entries", Json::object());
             for (const auto& retired : plan.at("retirements")) {
                 entries.erase(retired.at("item").dump() + "/" + retired.at("revision").dump());
