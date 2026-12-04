@@ -1,6 +1,8 @@
 #pragma once
 #include "Simulator.h"
 
+#include <set>
+
 namespace githubsim {
     class CoreCi {
     public:
@@ -18,6 +20,7 @@ namespace githubsim {
         std::map<std::string, std::string> refs{{"pre-x", head}};
         std::map<std::string, Json> ledgers{{head, Json::object()}};
         std::deque<std::string> points;
+        std::set<std::string> unavailable;
         std::map<uint64_t, Json> documents, artifacts;
         std::map<std::string, Fields> codes, refresh;
 
@@ -26,7 +29,7 @@ namespace githubsim {
         static Fields owner(const Run& run);
         static Json artifact(const Run& run, const Json& input);
 
-        void request(const std::string& path, const Fields& fields, Receive receive) const;
+        void request(const std::string& path, const Fields& fields, Receive receive, unsigned retry = 0) const;
         void claim(Run& run, const std::string& path, const Fields& fields, Finished done);
         void report(Run& run, Fields fields, Finished done);
         Fields publish(const Run& run, const Json& plan);

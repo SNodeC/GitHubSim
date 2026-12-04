@@ -8,6 +8,9 @@ state=$(mktemp -d "$pool/XXXXXXXX")
 pid=
 cleanup(){
     if [[ -n $pid ]]; then kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true; fi
+    if [[ -f $state/log ]] && rg -q 'ERROR: (Address|Leak)Sanitizer|runtime error:' "$state/log"; then
+        echo "Sanitizer diagnostic in $state/log" >&2; exit 1
+    fi
     rm -rf -- "$state"
 }
 trap cleanup EXIT
@@ -31,8 +34,10 @@ job-max-ms=140000
 [githubsim-http.local]
 host="127.0.0.1"
 port=20463
+[githubsim-http.socket]
+reuse-address=true
 CONF
-command=("$binary" --config-file "$state/config" githubsim githubsim-http local)
+command=("$binary" --config-file "$state/config" githubsim githubsim-http local socket)
 for section in callback listener; do
     if [[ $section == callback ]]; then
         sed 's@https://localhost:20467@https://192.0.2.1:20467@' "$state/config" >"$state/bad"

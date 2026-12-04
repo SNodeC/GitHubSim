@@ -149,7 +149,7 @@ namespace githubsim {
     void Simulator::advance(Run& run) {
         if (run.status != "completed") {
             if (run.phase == run.workflow.steps.size()) {
-                finish(run, fails(run) ? "failure" : "success");
+                finish(run, "success");
             } else {
                 run.status = "in_progress";
 
@@ -161,6 +161,8 @@ namespace githubsim {
                         if (!error.empty()) {
                             event("error", {{"run", run.id}, {"reason", error}});
                             finish(run, "failure");
+                        } else if (run.phase == run.workflow.steps.size()) {
+                            finish(run, "success");
                         } else {
                             const auto ms = timing.milliseconds(run);
 

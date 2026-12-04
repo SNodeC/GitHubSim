@@ -5,13 +5,20 @@ scenario=$1
 base=$2
 build=$3
 log="$build/test-$scenario.log"
-"$root/scripts/run-coreci.sh" --scenario "$scenario" --base-port "$base" --keep --trace >"$log" 2>&1 &
+trace=(--trace)
+if nm -D "$build/githubsim" | rg '__asan_init' >/dev/null; then
+    trace=()
+fi
+"$root/scripts/run-coreci.sh" --simulator "$build/githubsim" --scenario "$scenario" --base-port "$base" --keep "${trace[@]}" >"$log" 2>&1 &
 launcher=$!
 state=
 succeeded=false
 cleanup(){
     kill -TERM "$launcher" 2>/dev/null || true
     wait "$launcher" || true
+    if [[ -d $state ]] && rg -q 'ERROR: (Address|Leak)Sanitizer|runtime error:' "$state"/{coreci,simulator}.log; then
+        echo "Sanitizer diagnostic in $state" >&2; exit 1
+    fi
     if $succeeded && [[ $state == /tmp/codex/artifacts/GitHubSim/run/* ]]; then
         rm -rf -- "$state"
     else
@@ -62,11 +69,13 @@ jq -en --slurpfile event "$state/events.jsonl" --slurpfile status "$state/status
     $built==$published and
     ([$status[0].items[]|select(.state=="published")|.request]|unique)==$published and
     ([$status[0].items[]|select(.state=="failed")|.request]|unique)==$failed' >/dev/null
-for trace in "$state/simulator.connect" "$state/coreci.connect"; do
-    rg -q 'AF_INET' "$trace"
-    if rg 'AF_INET' "$trace" | rg -v 'AF_INET,.*inet_addr\("127\.0\.0\.1"\)'; then
-        echo "Unexpected network peer" >&2; exit 1
-    fi
-done
+if ((${#trace[@]})); then
+    for file in "$state/simulator.connect" "$state/coreci.connect"; do
+        rg -q 'AF_INET' "$file"
+        if rg 'AF_INET' "$file" | rg -v 'AF_INET,.*inet_addr\("127\.0\.0\.1"\)'; then
+            echo "Unexpected network peer" >&2; exit 1
+        fi
+    done
+fi
 jq -c '[.items[]|.state]|group_by(.)|map([.[0],length])' "$state/status"
 succeeded=true

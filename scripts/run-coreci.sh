@@ -8,12 +8,16 @@ base=9443
 scenario=default
 keep=false
 trace=false
+simulator=
+daemon=
 while (($#)); do
     case "$1" in
         --slots) slots=$2; shift 2 ;;
         --base-port) base=$2; shift 2 ;;
         --scenario) scenario=$2; shift 2 ;;
         --keep) keep=true; shift ;;
+        --simulator) simulator=$2; shift 2 ;;
+        --daemon) daemon=$2; shift 2 ;;
         --trace) trace=true; shift ;;
         *) echo "Unknown argument $1" >&2; exit 2 ;;
     esac
@@ -38,8 +42,14 @@ build(){
         cmake --build "$build" --parallel 4 --target "$target"
     ) 9>"$build/.githubsim-build.lock"
 }
-build "$root" "$simBuild" githubsim
-build "$group/core-ci" "$ciBuild" core-ci -DCORECI_WITH_SNODEC=ON
+if [[ -z $simulator ]]; then
+    build "$root" "$simBuild" githubsim
+    simulator="$simBuild/githubsim"
+fi
+if [[ -z $daemon ]]; then
+    build "$group/core-ci" "$ciBuild" core-ci -DCORECI_WITH_SNODEC=ON
+    daemon="$ciBuild/core-ci"
+fi
 pool=/tmp/codex/artifacts/GitHubSim/run
 mkdir -p "$pool"
 state=$(mktemp -d "$pool/XXXXXXXX")
@@ -92,6 +102,8 @@ cat >>"$state/sim.conf" <<CONF
 [githubsim.local]
 host="127.0.0.1"
 port=$base
+[githubsim.socket]
+reuse-address=true
 [githubsim.tls]
 cert="$state/test.crt"
 cert-key="$state/test.key"
@@ -144,7 +156,7 @@ if $trace; then
     # Strace detaches into the tracer, preserving the tracee PID and signal handling.
     clean+=(strace -D -f -qq -e trace=connect -o "$state/simulator.connect")
 fi
-start simulator "$simBuild/githubsim" --config-file "$state/sim.conf" githubsim local tls
+start simulator "$simulator" --config-file "$state/sim.conf" githubsim local tls socket
 if $trace; then clean=(env -i "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin" "HOME=$state/home" "TMPDIR=$state/tmp" "SSL_CERT_FILE=$state/test.crt" "LC_ALL=C" strace -D -f -qq -e trace=connect -o "$state/coreci.connect"); fi
 i=0
 until curl --noproxy '*' -s --cacert "$state/test.crt" "$sim/" >/dev/null; do
@@ -152,7 +164,7 @@ until curl --noproxy '*' -s --cacert "$state/test.crt" "$sim/" >/dev/null; do
     if ! kill -0 "${pids[1]}" 2>/dev/null; then cat "$state/simulator.log" >&2; exit 1; fi
     sleep .1
 done
-coreCommand=("$ciBuild/core-ci" --config-file "$state/coreci.conf" coreci local tls socket http parser coreci-redirect local coreci)
+coreCommand=("$daemon" --log-component-level=coreci.scheduler=debug --config-file "$state/coreci.conf" coreci local tls socket http parser coreci-redirect local coreci)
 start coreci "${coreCommand[@]}"
 echo "$$" > "$state/launcher.pid"
 echo "Dashboard $dashboard/   Login simulator (automatic local OAuth)"

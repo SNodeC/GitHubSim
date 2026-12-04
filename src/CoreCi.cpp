@@ -86,38 +86,46 @@ namespace githubsim {
     void CoreCi::claim(Run& run, const std::string& path, const Fields& fields, Finished done) {
         request(path + "/claim", fields, [this, &run, path, done](const Reply& r) {
             try {
-                require(run.status != "completed" && r.code == 200, "claim HTTP " + std::to_string(r.code));
-                auto signature = mac(secret, r.stamp + "." + r.body);
-                require(std::abs(epochSeconds() - std::stoll(r.stamp)) <= 300 && r.signature.size() == signature.size() &&
-                            CRYPTO_memcmp(signature.data(), r.signature.data(), signature.size()) == 0,
-                        "invalid claim signature");
+                if (r.code == 409) {
+                    run.phase = run.workflow.steps.size();
+                    sim.event("claim_rejected", {{"run", run.id}});
+                    done({});
+                } else {
+                    require(run.status != "completed" && r.code == 200, "claim HTTP " + std::to_string(r.code));
+                    auto signature = mac(secret, r.stamp + "." + r.body);
+                    require(std::abs(epochSeconds() - std::stoll(r.stamp)) <= 300 && r.signature.size() == signature.size() &&
+                                CRYPTO_memcmp(signature.data(), r.signature.data(), signature.size()) == 0,
+                            "invalid claim signature");
 
-                const auto grant = Json::parse(r.body);
-                require(grant.at("granted") == true && grant.at("id") == identity(run) &&
-                            grant.at("attempt") == std::stoul(run.inputs.at("attempt").get<std::string>()) &&
-                            grant.at("run_id") == run.id && grant.at("run_attempt") == run.attempt,
-                        "incorrect claim owner");
-                request(path + "/attempts/" + run.inputs.at("attempt").get<std::string>(), {}, [this, &run, done, grant](const Reply& doc) {
-                    try {
-                        require(doc.code == 200 && hash(doc.body) == grant.at("document_sha256").get<std::string>(),
-                                "invalid frozen document");
-                        documents[run.id] = Json::parse(doc.body);
-                        if (run.file == "build.yml") {
-                            const auto& input = documents.at(run.id);
-                            auto repo = input.at("repository").get<std::string>();
+                    const auto grant = Json::parse(r.body);
+                    require(grant.at("granted") == true && grant.at("id") == identity(run) &&
+                                grant.at("attempt") == std::stoul(run.inputs.at("attempt").get<std::string>()) &&
+                                grant.at("run_id") == run.id && grant.at("run_attempt") == run.attempt,
+                            "incorrect claim owner");
+                    request(
+                        path + "/attempts/" + run.inputs.at("attempt").get<std::string>(), {}, [this, &run, done, grant](const Reply& doc) {
+                            try {
+                                require(doc.code == 200 && hash(doc.body) == grant.at("document_sha256").get<std::string>(),
+                                        "invalid frozen document");
+                                documents[run.id] = Json::parse(doc.body);
+                                if (run.file == "build.yml") {
+                                    const auto& input = documents.at(run.id);
+                                    auto repo = input.at("repository").get<std::string>();
 
-                            const auto& target = input.at("target");
-                            run.labels.insert(
-                                run.labels.end(),
-                                {repo, repo.substr(repo.find('/') + 1), target.at("family"), target.at("id"), target.at("arch")});
-                        }
+                                    const auto& target = input.at("target");
+                                    run.labels.insert(
+                                        run.labels.end(),
+                                        {repo, repo.substr(repo.find('/') + 1), target.at("family"), target.at("id"), target.at("arch")});
+                                }
 
-                        sim.event("claim", {{"run", run.id}, {"id", identity(run)}, {"document_sha256", grant.at("document_sha256")}});
-                        done({});
-                    } catch (const std::exception& e) {
-                        done(e.what());
-                    }
-                });
+                                sim.event("claim",
+                                          {{"run", run.id}, {"id", identity(run)}, {"document_sha256", grant.at("document_sha256")}});
+                                done({});
+                            } catch (const std::exception& e) {
+                                done(e.what());
+                            }
+                        });
+                }
             } catch (const std::exception& e) {
                 done(e.what());
             }
@@ -204,7 +212,9 @@ namespace githubsim {
             for (const auto& item : plan.at("items")) {
                 Json row = {{"request", item.at("request")}, {"inventory", Json::array()}};
                 try {
-                    require(!sim.fails(run), "scenario item failure");
+                    const bool injected = sim.fails(run) && (failure != "artifact-unavailable" ||
+                                                             unavailable.insert(item.at("request").get<std::string>()).second);
+                    require(!injected, "scenario item failure");
                     const auto& a = artifacts.at(item.at("artifact_id").get<uint64_t>());
                     require(item.at("artifact_digest") == hash(a.dump()) && a.at("inventory") == item.at("inventory"),
                             "artifact identity or digest mismatch");
@@ -242,9 +252,9 @@ namespace githubsim {
                     const std::string reason = e.what();
                     row.update({{"outcome", "failed"},
                                 {"failure",
-                                 sim.fails(run)                   ? failure
-                                 : reason == "immutable-conflict" ? reason
-                                                                  : "artifact-invalid"},
+                                 reason == "scenario item failure" ? failure
+                                 : reason == "immutable-conflict"  ? reason
+                                                                   : "artifact-invalid"},
                                 {"reason", reason}});
                 }
                 result.at("items").push_back(row);

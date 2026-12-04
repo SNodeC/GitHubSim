@@ -1,11 +1,12 @@
 #include "CoreCi.h"
 
+#include <core/timer/Timer.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
 #include <web/http/tls/in/Client.h>
 
 namespace githubsim {
-    void CoreCi::request(const std::string& path, const Fields& fields, Receive receive) const {
+    void CoreCi::request(const std::string& path, const Fields& fields, Receive receive, unsigned retry) const {
         using Client = web::http::tls::in::Client;
 
         struct Exchange {
@@ -15,10 +16,18 @@ namespace githubsim {
 
         auto exchange = std::make_shared<Exchange>();
 
-        auto done = [exchange](const Reply& reply) {
+        auto done = [this, exchange, path, fields, retry](const Reply& reply) {
             if (exchange->receive) {
                 auto f = std::move(exchange->receive);
-                f(reply);
+                if ((reply.code == 0 || reply.code == 503) && retry < 3) {
+                    core::timer::Timer::singleshotTimer(
+                        [this, path, fields, retry, f] {
+                            request(path, fields, f, retry + 1);
+                        },
+                        1 << (retry * 2));
+                } else {
+                    f(reply);
+                }
             }
         };
         exchange->receive = std::move(receive);
