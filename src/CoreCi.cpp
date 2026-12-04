@@ -84,7 +84,7 @@ namespace githubsim {
     }
 
     void CoreCi::claim(Run& run, const std::string& path, const Fields& fields, Finished done) {
-        request(path + "/claim", fields, [this, &run, path, done](const Reply& r) {
+        request(path + "/claim", fields, [this, &run, done](const Reply& r) {
             try {
                 if (r.code == 409) {
                     run.phase = run.workflow.steps.size();
@@ -102,29 +102,20 @@ namespace githubsim {
                                 grant.at("attempt") == std::stoul(run.inputs.at("attempt").get<std::string>()) &&
                                 grant.at("run_id") == run.id && grant.at("run_attempt") == run.attempt,
                             "incorrect claim owner");
-                    request(
-                        path + "/attempts/" + run.inputs.at("attempt").get<std::string>(), {}, [this, &run, done, grant](const Reply& doc) {
-                            try {
-                                require(doc.code == 200 && hash(doc.body) == grant.at("document_sha256").get<std::string>(),
-                                        "invalid frozen document");
-                                documents[run.id] = Json::parse(doc.body);
-                                if (run.file == "build.yml") {
-                                    const auto& input = documents.at(run.id);
-                                    auto repo = input.at("repository").get<std::string>();
+                    const auto& document = grant.at("document").get_ref<const std::string&>();
+                    require(hash(document) == grant.at("document_sha256").get_ref<const std::string&>(), "invalid frozen document");
+                    documents[run.id] = Json::parse(document);
+                    if (run.file == "build.yml") {
+                        const auto& input = documents.at(run.id);
+                        auto repo = input.at("repository").get<std::string>();
 
-                                    const auto& target = input.at("target");
-                                    run.labels.insert(
-                                        run.labels.end(),
-                                        {repo, repo.substr(repo.find('/') + 1), target.at("family"), target.at("id"), target.at("arch")});
-                                }
+                        const auto& target = input.at("target");
+                        run.labels.insert(run.labels.end(),
+                                          {repo, repo.substr(repo.find('/') + 1), target.at("family"), target.at("id"), target.at("arch")});
+                    }
 
-                                sim.event("claim",
-                                          {{"run", run.id}, {"id", identity(run)}, {"document_sha256", grant.at("document_sha256")}});
-                                done({});
-                            } catch (const std::exception& e) {
-                                done(e.what());
-                            }
-                        });
+                    sim.event("claim", {{"run", run.id}, {"id", identity(run)}, {"document_sha256", grant.at("document_sha256")}});
+                    done({});
                 }
             } catch (const std::exception& e) {
                 done(e.what());
@@ -145,49 +136,40 @@ namespace githubsim {
         const auto& step = run.workflow.steps.at(run.phase).command;
         if (step.find("tools/common.py claim ") != std::string::npos) {
             claim(run, base(run), owner(run), done);
-        } else if (step.find("tools/common.py started ") != std::string::npos) {
-            report(run, {{"status", "started"}}, done);
         } else if (step.find("tools/common.py finished ") != std::string::npos || step.find("tools/publish.py") != std::string::npos ||
                    step.find("Workflow(\"restores\")") != std::string::npos) {
-            auto finish = [this, &run, done](std::string error) {
-                Fields fields{{"status", "finished"}};
-                try {
-                    require(error.empty(), error);
-                    const auto& document = documents.at(run.id);
-                    if (run.file == "publish.yml") {
-                        fields.merge(publish(run, document));
-                    } else if (run.file == "restore.yml") {
-                        const auto point = document.at("target").get<std::string>();
-                        const auto commit = document.at("commit").get<std::string>();
-                        if (head != commit) {
-                            require(refs.at(point) == commit, "rollback point moved");
-                            head = commit;
-                        }
-                        fields.merge(Fields{{"outcome", "restored"}, {"target", point}, {"commit", head}});
-                        sim.event("restore", {{"target", point}, {"head", head}});
-                    } else {
-                        require(!sim.fails(run), "scenario build failure");
-                        auto a = artifact(run, document);
-                        fields.merge(Fields{{"outcome", "built"},
-                                            {"artifact_digest", hash(a.dump())},
-                                            {"artifact_id", std::to_string(run.id)},
-                                            {"inventory", a.at("inventory").dump()}});
-                        artifacts[run.id] = std::move(a);
+            std::string error;
+            Fields fields{{"status", "finished"}};
+            try {
+                const auto& document = documents.at(run.id);
+                if (run.file == "publish.yml") {
+                    fields.merge(publish(run, document));
+                } else if (run.file == "restore.yml") {
+                    const auto point = document.at("target").get<std::string>();
+                    const auto commit = document.at("commit").get<std::string>();
+                    if (head != commit) {
+                        require(refs.at(point) == commit, "rollback point moved");
+                        head = commit;
                     }
-                } catch (const std::exception& e) {
-                    error = e.what();
-                    fields.merge(Fields{{"outcome", "failed"}, {"reason", error}});
+                    fields.merge(Fields{{"outcome", "restored"}, {"target", point}, {"commit", head}});
+                    sim.event("restore", {{"target", point}, {"head", head}});
+                } else {
+                    require(!sim.fails(run), "scenario build failure");
+                    auto a = artifact(run, document);
+                    fields.merge(Fields{{"outcome", "built"},
+                                        {"artifact_digest", hash(a.dump())},
+                                        {"artifact_id", std::to_string(run.id)},
+                                        {"inventory", a.at("inventory").dump()}});
+                    artifacts[run.id] = std::move(a);
                 }
-                documents.erase(run.id);
-                report(run, fields, [done, error](std::string delivery) {
-                    done(delivery.empty() ? error : delivery);
-                });
-            };
-            if (run.file == "build.yml") {
-                finish({});
-            } else {
-                report(run, {{"status", "started"}}, finish);
+            } catch (const std::exception& e) {
+                error = e.what();
+                fields.merge(Fields{{"outcome", "failed"}, {"reason", error}});
             }
+            documents.erase(run.id);
+            report(run, fields, [done, error](std::string delivery) {
+                done(delivery.empty() ? error : delivery);
+            });
         } else {
             done({});
         }

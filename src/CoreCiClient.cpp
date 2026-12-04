@@ -38,17 +38,15 @@ namespace githubsim {
             "",
             [this, exchange, done, path, body](const auto& req) {
                 if (exchange->verified) {
-                    req->method = body.empty() ? "GET" : "POST";
+                    req->method = "POST";
                     req->url = path;
                     req->host("localhost:" + std::to_string(port));
                     req->set("Connection", "close");
 
-                    if (!body.empty()) {
-                        const auto stamp = std::to_string(epochSeconds());
-                        req->set("Content-Type", "application/x-www-form-urlencoded");
-                        req->set("X-CoreCI-Timestamp", stamp);
-                        req->set("X-CoreCI-Signature-256", mac(secret, stamp + "." + body));
-                    }
+                    const auto stamp = std::to_string(epochSeconds());
+                    req->set("Content-Type", "application/x-www-form-urlencoded");
+                    req->set("X-CoreCI-Timestamp", stamp);
+                    req->set("X-CoreCI-Signature-256", mac(secret, stamp + "." + body));
 
                     req->send(
                         body,

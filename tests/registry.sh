@@ -65,6 +65,9 @@ jq -en --slurpfile event "$state/events.jsonl" --slurpfile status "$state/status
     ([$event[]|select(.event=="report" and .http==200 and .fields.outcome=="failed")|.id]|unique) as $failed |
     ([$event[]|select(.event=="outcome" and .conclusion=="success" and (.inputs|has("request_id")))|.inputs.request_id]|unique) as $built |
     ([$event[]|select(.event=="claim")|.run]|unique) as $claimed |
+    ([$event[]|select(.event=="claim")|.run]|sort)==$claimed and
+    ([$event[]|select(.event=="report" and .http==200 and .fields.status=="finished")|.run]|sort)==$claimed and
+    ([$event[]|select(.event=="report" and .fields.status!="finished")]|length)==0 and
     ([$event[]|select(.event=="run_created")|.id]|unique)==$claimed and
     $built==$published and
     ([$status[0].items[]|select(.state=="published")|.request]|unique)==$published and
