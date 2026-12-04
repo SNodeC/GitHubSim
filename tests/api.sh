@@ -77,7 +77,7 @@ check_timing /repos/SNodeC/Packages/git/ref/heads/feed 401 github
 b64(){ openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 now=$(date +%s)
 header=$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | b64)
-claims=$(jq -cn --argjson now "$now" '{iss:"123",iat:$now-60,exp:$now+540}' | b64)
+claims=$(jq -cn --argjson now "$now" '{iss:"123",iat:($now - 60),exp:($now + 540)}' | b64)
 sig=$(printf '%s' "$header.$claims" | openssl dgst -sha256 -sign "$state/app.key" | b64)
 token=$("${curlLocal[@]}" -f -X POST -H "Authorization: Bearer $header.$claims.$sig" "$origin/app/installations/42/access_tokens" | jq -er .token)
 api=("${curlLocal[@]}" -H "Authorization: Bearer $token")
