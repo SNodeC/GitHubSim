@@ -54,6 +54,7 @@ namespace githubsim {
                 {"display_title", title},
                 {"head_branch", branch},
                 {"event", "workflow_dispatch"},
+                {"created_at", utc(created)},
                 {"status", status},
                 {"conclusion", conclusion.empty() ? Json(nullptr) : Json(conclusion)},
                 {"run_attempt", attempt}};
@@ -67,9 +68,11 @@ namespace githubsim {
         require(log.good(), "cannot open event log");
     }
 
-    const Repository&
-    Simulator::loadRepository(const std::filesystem::path& directory, const std::string& fullName, const std::vector<std::string>& paths) {
-        return repos.try_emplace(fullName, directory, fullName, paths).first->second;
+    const Repository& Simulator::loadRepository(const std::filesystem::path& directory,
+                                                const std::string& fullName,
+                                                const std::vector<std::string>& paths,
+                                                const std::string& revision) {
+        return repos.try_emplace(fullName, directory, fullName, paths, revision).first->second;
     }
 
     void Simulator::middleware(express::Router& router) {
@@ -79,18 +82,20 @@ namespace githubsim {
 
             core::timer::Timer::singleshotTimer(
                 [this, req, res, next, repository] {
-                    try {
-                        const auto& bearer = req->get("Authorization");
-                        if (repository && (!bearer.starts_with("Bearer ") || !tokens.contains(bearer.substr(7)) ||
-                                           tokens.at(bearer.substr(7)) <= epochSeconds())) {
-                            answer(res, 401, {{"message", "installation token required"}});
-                        } else {
-                            next();
+                    if (res->isConnected()) {
+                        try {
+                            const auto& bearer = req->get("Authorization");
+                            if (repository && (!bearer.starts_with("Bearer ") || !tokens.contains(bearer.substr(7)) ||
+                                               tokens.at(bearer.substr(7)) <= epochSeconds())) {
+                                answer(res, 401, {{"message", "installation token required"}});
+                            } else {
+                                next();
+                            }
+                        } catch (const std::out_of_range&) {
+                            answer(res, 404, {{"message", "resource not found"}});
+                        } catch (const std::exception& e) {
+                            answer(res, 400, {{"message", e.what()}});
                         }
-                    } catch (const std::out_of_range&) {
-                        answer(res, 404, {{"message", "resource not found"}});
-                    } catch (const std::exception& e) {
-                        answer(res, 400, {{"message", e.what()}});
                     }
                 },
                 repository || req->path.starts_with("/app/") ? milliseconds(random) / 1000 : 0);
@@ -146,7 +151,7 @@ namespace githubsim {
     void Simulator::advance(Run& run) {
         if (run.status != "completed") {
             if (run.phase == run.workflow.steps.size()) {
-                finish(run, fails(run) ? "failure" : "success");
+                finish(run, "success");
             } else {
                 run.status = "in_progress";
 
@@ -158,6 +163,8 @@ namespace githubsim {
                         if (!error.empty()) {
                             event("error", {{"run", run.id}, {"reason", error}});
                             finish(run, "failure");
+                        } else if (run.phase == run.workflow.steps.size()) {
+                            finish(run, "success");
                         } else {
                             const auto ms = timing.milliseconds(run);
 

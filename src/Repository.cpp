@@ -94,7 +94,10 @@ namespace githubsim {
         return result;
     }
 
-    Repository::Repository(const std::filesystem::path& directory, std::string fullName, const std::vector<std::string>& paths)
+    Repository::Repository(const std::filesystem::path& directory,
+                           std::string fullName,
+                           const std::vector<std::string>& paths,
+                           const std::string& revision)
         : name(std::move(fullName)) {
         // libgit2 counts initializations. Release this reference after the last Git handle below.
         struct GitLibrary {
@@ -120,7 +123,7 @@ namespace githubsim {
         branch = target.substr(std::string("refs/remotes/origin/").size());
 
         git_object* object = nullptr;
-        check(git_revparse_single(&object, raw, target.c_str()));
+        check(git_revparse_single(&object, raw, revision.empty() ? target.c_str() : revision.c_str()));
         const Ptr<git_object, git_object_free> commit(object, git_object_free);
         tip = oid(git_object_id(object));
 

@@ -8,6 +8,9 @@ state=$(mktemp -d "$pool/XXXXXXXX")
 pid=
 cleanup(){
     if [[ -n $pid ]]; then kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true; fi
+    if [[ -f $state/log ]] && rg -q 'ERROR: (Address|Leak)Sanitizer|runtime error:' "$state/log"; then
+        echo "Sanitizer diagnostic in $state/log" >&2; exit 1
+    fi
     rm -rf -- "$state"
 }
 trap cleanup EXIT
@@ -31,8 +34,10 @@ job-max-ms=140000
 [githubsim-http.local]
 host="127.0.0.1"
 port=20463
+[githubsim-http.socket]
+reuse-address=true
 CONF
-command=("$binary" --config-file "$state/config" githubsim githubsim-http local)
+command=("$binary" --config-file "$state/config" githubsim githubsim-http local socket)
 for section in callback listener; do
     if [[ $section == callback ]]; then
         sed 's@https://localhost:20467@https://192.0.2.1:20467@' "$state/config" >"$state/bad"
@@ -72,14 +77,21 @@ check_timing /repos/SNodeC/Packages/git/ref/heads/feed 401 github
 b64(){ openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 now=$(date +%s)
 header=$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | b64)
-claims=$(jq -cn --argjson now "$now" '{iss:"123",iat:$now-60,exp:$now+540}' | b64)
+claims=$(jq -cn --argjson now "$now" '{iss:"123",iat:($now - 60),exp:($now + 540)}' | b64)
 sig=$(printf '%s' "$header.$claims" | openssl dgst -sha256 -sign "$state/app.key" | b64)
 token=$("${curlLocal[@]}" -f -X POST -H "Authorization: Bearer $header.$claims.$sig" "$origin/app/installations/42/access_tokens" | jq -er .token)
 api=("${curlLocal[@]}" -H "Authorization: Bearer $token")
+# Closing a valid request during simulated GitHub latency must leave routing usable.
+python3 - <<'PYCLIENT'
+import socket
+with socket.create_connection(('127.0.0.1', 20463)) as sock:
+    sock.sendall(b'POST /app/installations/42/access_tokens HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n')
+PYCLIENT
+
 base="$origin/repos/SNodeC/Packages/actions"
 workflow="$base/workflows/build.yml"
 for n in 1 2 3 4 5; do
-    json=$(jq -cn --arg id "b.api-$n" '{ref:"main",return_run_details:true,inputs:{request_id:$id,attempt:"1",feed_branch:"feed"}}')
+    json=$(jq -cn --arg id "b.api-$n" '{ref:"main",return_run_details:true,inputs:{request_id:$id,attempt:"1"}}')
     "${api[@]}" -f --json "$json" "$workflow/dispatches" | jq -e --argjson id "$n" '.workflow_run_id==$id' >/dev/null
 done
 url="$workflow/runs?per_page=2&event=workflow_dispatch&branch=main"

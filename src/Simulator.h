@@ -16,6 +16,7 @@ namespace githubsim {
         std::vector<std::string> labels;
         size_t phase = 0;
         unsigned attempt = 1;
+        time_t created = epochSeconds();
         Json api() const;
     };
 
@@ -35,8 +36,10 @@ namespace githubsim {
     class Simulator {
     public:
         Simulator(Timing config, std::string origin, const std::string& path);
-        const Repository&
-        loadRepository(const std::filesystem::path& directory, const std::string& fullName, const std::vector<std::string>& paths);
+        const Repository& loadRepository(const std::filesystem::path& directory,
+                                         const std::string& fullName,
+                                         const std::vector<std::string>& paths,
+                                         const std::string& revision = {});
         void middleware(express::Router& router);
         void routes(express::Router& router,
                     const Key& key,

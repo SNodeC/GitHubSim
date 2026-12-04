@@ -67,6 +67,7 @@ int main(int argc, char** argv) {
                                             {"phase-ms", ""},
                                             {"scale", ""},
                                             {"fail-rate", "0"},
+                                            {"publication-failure", "artifact-unavailable"},
                                             {"fail-rules", ""}}) {
         section.addOption("--" + name, name, "value", value, CLI::Validator());
     }
@@ -117,7 +118,7 @@ int main(int argc, char** argv) {
             timing.failures = rules(get("fail-rules"), 100);
 
             auto& sim = simulator.emplace(timing, origin, get("event-log"));
-            profile.emplace(sim, get("checkouts"), cb.port, get("ca-cert-file"), secret);
+            profile.emplace(sim, get("checkouts"), cb.port, get("ca-cert-file"), secret, get("publication-failure"));
 
             express::Router router;
             sim.middleware(router);

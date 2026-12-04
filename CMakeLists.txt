@@ -64,6 +64,16 @@ foreach(scenario_port IN ITEMS deterministic,20443 snode-failure,20453)
     )
     set_tests_properties(registry-${scenario} PROPERTIES TIMEOUT 480)
 endforeach()
+foreach(scenario_port IN ITEMS transient,20473 terminal,20483 restore,20493)
+    string(REPLACE "," ";" pair "${scenario_port}")
+    list(GET pair 0 scenario)
+    list(GET pair 1 port)
+    add_test(NAME writer-${scenario}
+             COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/writer.sh"
+                     "${scenario}" "${port}" $<TARGET_FILE:githubsim>
+    )
+    set_tests_properties(writer-${scenario} PROPERTIES TIMEOUT 300)
+endforeach()
 add_test(NAME workflow-api COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/api.sh"
                                    $<TARGET_FILE:githubsim>
 )
