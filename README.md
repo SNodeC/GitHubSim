@@ -111,6 +111,6 @@ Events carry Unix timestamps in seconds. Use `dispatch`, `run_created`, `phase`,
 
 ## Licence
 
-GitHubSim follows core-ci in leaving the project-wide licence unspecified. The three SNode.C formatting modules in [cmake/](cmake/) each carry Volker Christian’s copyright notice and the LGPL version 3 or later and MIT licence notices.
+GitHubSim is distributed under the [MIT License](LICENSE). The three SNode.C formatting modules in [cmake/](cmake/) each carry Volker Christian’s copyright notice and the LGPL version 3 or later and MIT licence notices.
 
 To exercise daemon recovery during a local run, send SIGUSR1 to the PID in the run directory’s `launcher.pid`. The launcher kills and restarts core-ci with the same MariaDB and simulator processes.
