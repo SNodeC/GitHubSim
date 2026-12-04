@@ -22,11 +22,11 @@ done
 if [[ $scenario != */* ]]; then scenario="$root/scenarios/$scenario.conf"; fi
 [[ -f $scenario ]] || { echo "Scenario file missing" >&2; exit 2; }
 # Scenarios contain only the timing/failure options of the githubsim instance.
-if rg -v '^([[:space:]]*|#.*|(deterministic|seed|api-min-ms|api-max-ms|job-min-ms|job-max-ms|phase-ms|phase-jitter|scale|fail-rate|fail-rules)=.*)$' "$scenario"; then
+if rg -v '^([[:space:]]*|#.*|(deterministic|seed|api-min-ms|api-max-ms|job-min-ms|job-max-ms|phase-ms|phase-jitter|scale|publication-failure|fail-rate|fail-rules)=.*)$' "$scenario"; then
     echo "Invalid scenario option" >&2; exit 2
 fi
-simBuild="$group/build/codex/GitHubSim/release"
-ciBuild="$group/build/githubsim/coreci"
+simBuild="$group/build/codex/GitHubSim/contract-y"
+ciBuild="$group/build/codex/core-ci/contract-y"
 build(){
     local source=$1 build=$2 target=$3
     shift 3
@@ -152,8 +152,22 @@ until curl --noproxy '*' -s --cacert "$state/test.crt" "$sim/" >/dev/null; do
     if ! kill -0 "${pids[1]}" 2>/dev/null; then cat "$state/simulator.log" >&2; exit 1; fi
     sleep .1
 done
-start coreci "$ciBuild/core-ci" --config-file "$state/coreci.conf" coreci local tls socket http parser coreci-redirect local coreci
+coreCommand=("$ciBuild/core-ci" --config-file "$state/coreci.conf" coreci local tls socket http parser coreci-redirect local coreci)
+start coreci "${coreCommand[@]}"
+echo "$$" > "$state/launcher.pid"
 echo "Dashboard $dashboard/   Login simulator (automatic local OAuth)"
-wait -n "${pids[@]}"
-echo 'A service stopped. See the run logs.' >&2
-exit 1
+restart=false
+trap 'restart=true' USR1
+while true; do
+    wait -n "${pids[@]}" || true
+    if ! $restart; then
+        echo 'A service stopped. See the run logs.' >&2
+        exit 1
+    fi
+    restart=false
+    kill -KILL "${pids[-1]}"
+    wait "${pids[-1]}" || true
+    unset 'pids[-1]'
+    mv "$state/coreci.log" "$state/coreci.$(date +%s%N).log"
+    start coreci "${coreCommand[@]}"
+done

@@ -28,7 +28,7 @@ origin="https://localhost:$((base+1))"
 http=(curl --noproxy '*' -fsS --max-time 8 --cacert "$state/test.crt")
 group=$(dirname "$root")
 # Derive expected identities from Git, independently of discovery and the event log.
-git -C "$group/Packages" show origin/HEAD:ci/registry.json | jq -r '.repositories[]' |
+git -C "$group/Packages" show HEAD:ci/registry.json | jq -r '.repositories[]' |
 while IFS=/ read -r owner name; do
     repo="$group/$name"
     tag=$(git -C "$repo" tag --list | rg '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
@@ -54,7 +54,7 @@ done
 $complete || { jq '[.items[]|{state,reason}]|group_by(.)|map([.[0],length])' "$state/status"; exit 1; }
 jq -r '.items[].id' "$state/status" | sort | diff -u "$state/expected" -
 jq -en --slurpfile event "$state/events.jsonl" --slurpfile status "$state/status" '
-    ([$event[]|select(.event=="publication")|.receipts[]|select(.outcome=="published")|.request]|unique) as $published |
+    ([$event[]|select(.event=="publication")|.items[]|select(.outcome=="published")|.request]|unique) as $published |
     ([$event[]|select(.event=="report" and .http==200 and .fields.outcome=="failed")|.id]|unique) as $failed |
     ([$event[]|select(.event=="outcome" and .conclusion=="success" and (.inputs|has("request_id")))|.inputs.request_id]|unique) as $built |
     ([$event[]|select(.event=="claim")|.run]|unique) as $claimed |

@@ -23,7 +23,10 @@ namespace githubsim {
         Json root = Json::array(), tags = Json::array();
         std::map<std::string, std::string> files;
         std::map<std::string, Workflow> workflows;
-        Repository(const std::filesystem::path& directory, std::string fullName, const std::vector<std::string>& paths);
+        Repository(const std::filesystem::path& directory,
+                   std::string fullName,
+                   const std::vector<std::string>& paths,
+                   const std::string& revision);
     };
 
 } // namespace githubsim

@@ -14,7 +14,7 @@ From the canonical GitHubSim checkout:
 
 Open **https://localhost:9444/** and accept the disposable localhost certificate. OAuth signs in the fixed user **simulator** (`simulator@example.invalid`) automatically. The launcher prints the URL and run directory. Ctrl+C stops the two services and MariaDB and removes the disposable database, keys and logs.
 
-Place GitHubSim, core-ci, Packages and the six repositories listed in `Packages/ci/registry.json` in the same project directory, with their local tags and `refs/remotes/origin/HEAD` available. The launcher builds the **current core-ci working tree** in `../build/githubsim/coreci`. The simulator reads committed data at each checkout’s local default-branch tip. A checkout can stay on a feature branch throughout the run.
+Place GitHubSim, core-ci, Packages and the six repositories listed in `Packages/ci/registry.json` in the same project directory, with their local tags and `refs/remotes/origin/HEAD` available. The launcher builds the **current core-ci working tree** in `../build/codex/core-ci/contract-y`. The simulator serves the committed Packages HEAD as the simulated workflow default branch. Source declarations come from their local default-branch tips. A checkout can stay on a feature branch throughout the run.
 
 The local core-ci configuration polls runs every 2 seconds and batches publications for 1 second so the dashboard follows the simulated jobs.
 
@@ -39,7 +39,7 @@ CMake finds the libgit2 development files through `pkg-config`. The repository l
 The launcher and integration tests use Linux, Bash, GNU coreutils, git, MariaDB server and client tools, openssl, curl, jq, ripgrep and flock. The connection checks also use strace.
 
 ```sh
-build=../build/codex/GitHubSim/release
+build=../build/codex/GitHubSim/contract-y
 cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build "$build" --parallel 4
 ctest --test-dir "$build" --output-on-failure -j3
@@ -55,7 +55,7 @@ With the default simulator timing, seed 1, 0% failures and 20 slots, core-ci 1.1
 
 **GitHub core.** Repository snapshots, installation tokens, workflow inputs, run names, attempts, cancellation and pagination belong to the simulator. The repository API serves the root tree, profile-selected file blobs, default tip, tag commits and tags. Dispatch creates a run and returns its identity when `return_run_details` is true. The run engine advances on SNode.C timers in the Express event loop. It reads step labels in YAML order, using the step’s `name`, then `uses`, then the first line of `run`. Listing a workflow’s runs returns newest first with `per_page`, `page` and a same-origin `Link` header. A rerun preserves the completed attempt.
 
-**core-ci profile.** The profile loads the registry, catalog, package declarations and the build and publication workflows from local commits. Its SNode.C client claims a build or publication, verifies the timestamp, HMAC, owner and digest of the frozen document, and sends signed reports. A successful build produces an in-memory synthetic manifest and package inventory with SHA-256 digests. A publication checks the expected head and artifact identity, records item receipts, and updates the simulated head, snapshot refs and ledger together. Old ledger versions remain readable by commit. Feed state lives in process memory. The profile also implements the local dashboard authorization code, PKCE, token, refresh and introspection exchanges.
+**core-ci profile.** The profile loads the registry, catalog, package declarations and the build and publication workflows from local commits. Its SNode.C client claims a build or publication, verifies the timestamp, HMAC, owner and digest of the frozen document, and sends signed reports. A successful build produces an in-memory synthetic manifest and package inventory with SHA-256 digests. A publication sends one signed result and retains three rollback points. A repeated publication reads the committed result. Restore selects the claimed point. Feed state stays inside the profile. The profile also implements the local dashboard authorization code, PKCE, token, refresh and introspection exchanges.
 
 **Further profiles.** A new profile can select its own repository files, register its own routes on the application router and supply phase behavior. The generic API owns the run lifecycle. The profile owns claims, artifacts and any effects a completed step has on its domain. The current workflow reader supports the dispatch input and run-name expressions used by Packages.
 
@@ -116,3 +116,5 @@ Events carry Unix timestamps in seconds. Use `dispatch`, `run_created`, `phase`,
 ## Licence
 
 GitHubSim follows core-ci in leaving the project-wide licence unspecified. The three SNode.C formatting modules in [cmake/](cmake/) each carry Volker Christian’s copyright notice and the LGPL version 3 or later and MIT licence notices.
+
+To exercise daemon recovery during a local run, send SIGUSR1 to the PID in the run directory’s `launcher.pid`. The launcher kills and restarts core-ci with the same MariaDB and simulator processes.

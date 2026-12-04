@@ -54,6 +54,7 @@ namespace githubsim {
                 {"display_title", title},
                 {"head_branch", branch},
                 {"event", "workflow_dispatch"},
+                {"created_at", utc(created)},
                 {"status", status},
                 {"conclusion", conclusion.empty() ? Json(nullptr) : Json(conclusion)},
                 {"run_attempt", attempt}};
@@ -67,9 +68,11 @@ namespace githubsim {
         require(log.good(), "cannot open event log");
     }
 
-    const Repository&
-    Simulator::loadRepository(const std::filesystem::path& directory, const std::string& fullName, const std::vector<std::string>& paths) {
-        return repos.try_emplace(fullName, directory, fullName, paths).first->second;
+    const Repository& Simulator::loadRepository(const std::filesystem::path& directory,
+                                                const std::string& fullName,
+                                                const std::vector<std::string>& paths,
+                                                const std::string& revision) {
+        return repos.try_emplace(fullName, directory, fullName, paths, revision).first->second;
     }
 
     void Simulator::middleware(express::Router& router) {
