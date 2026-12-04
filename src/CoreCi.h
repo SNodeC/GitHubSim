@@ -19,7 +19,6 @@ namespace githubsim {
         std::string head = std::string(40, '0');
         std::map<std::string, std::string> refs{{"pre-x", head}};
         std::map<std::string, Json> ledgers{{head, Json::object()}};
-        std::deque<std::string> points;
         std::set<std::string> unavailable;
         std::map<uint64_t, Json> documents, artifacts;
         std::map<std::string, Fields> codes, refresh;

@@ -259,15 +259,19 @@ namespace githubsim {
                 }
                 result.at("items").push_back(row);
             }
+            const auto& rotate = plan.at("rotate");
+            if (!rotate.is_null()) {
+                const auto name = rotate.at("name").get<std::string>();
+                require(name != publication && name != "first-y" && name != "pre-x" &&
+                            refs.at(name) == rotate.at("commit").get<std::string>(),
+                        "rollback point moved");
+                refs.erase(name);
+            }
             commit = hash(head + result.dump()).substr(0, 40);
             ledgers[commit] = {{"entries", std::move(entries)}, {"result", result}};
             refs.emplace("first-y", commit);
             refs[publication] = head = commit;
-            points.push_back(publication);
-            if (points.size() > 3) {
-                refs.erase(points.front());
-                points.pop_front();
-            }
+
             sim.event("publication", {{"publication", publication}, {"head", head}, {"items", result.at("items")}});
         }
         return {{"outcome", "published"}, {"commit", commit}, {"result", result.dump()}};
