@@ -81,6 +81,13 @@ claims=$(jq -cn --argjson now "$now" '{iss:"123",iat:$now-60,exp:$now+540}' | b6
 sig=$(printf '%s' "$header.$claims" | openssl dgst -sha256 -sign "$state/app.key" | b64)
 token=$("${curlLocal[@]}" -f -X POST -H "Authorization: Bearer $header.$claims.$sig" "$origin/app/installations/42/access_tokens" | jq -er .token)
 api=("${curlLocal[@]}" -H "Authorization: Bearer $token")
+# Closing a valid request during simulated GitHub latency must leave routing usable.
+python3 - <<'PYCLIENT'
+import socket
+with socket.create_connection(('127.0.0.1', 20463)) as sock:
+    sock.sendall(b'POST /app/installations/42/access_tokens HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n')
+PYCLIENT
+
 base="$origin/repos/SNodeC/Packages/actions"
 workflow="$base/workflows/build.yml"
 for n in 1 2 3 4 5; do

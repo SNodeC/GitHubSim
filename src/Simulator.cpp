@@ -82,18 +82,20 @@ namespace githubsim {
 
             core::timer::Timer::singleshotTimer(
                 [this, req, res, next, repository] {
-                    try {
-                        const auto& bearer = req->get("Authorization");
-                        if (repository && (!bearer.starts_with("Bearer ") || !tokens.contains(bearer.substr(7)) ||
-                                           tokens.at(bearer.substr(7)) <= epochSeconds())) {
-                            answer(res, 401, {{"message", "installation token required"}});
-                        } else {
-                            next();
+                    if (res->isConnected()) {
+                        try {
+                            const auto& bearer = req->get("Authorization");
+                            if (repository && (!bearer.starts_with("Bearer ") || !tokens.contains(bearer.substr(7)) ||
+                                               tokens.at(bearer.substr(7)) <= epochSeconds())) {
+                                answer(res, 401, {{"message", "installation token required"}});
+                            } else {
+                                next();
+                            }
+                        } catch (const std::out_of_range&) {
+                            answer(res, 404, {{"message", "resource not found"}});
+                        } catch (const std::exception& e) {
+                            answer(res, 400, {{"message", e.what()}});
                         }
-                    } catch (const std::out_of_range&) {
-                        answer(res, 404, {{"message", "resource not found"}});
-                    } catch (const std::exception& e) {
-                        answer(res, 400, {{"message", e.what()}});
                     }
                 },
                 repository || req->path.starts_with("/app/") ? milliseconds(random) / 1000 : 0);
