@@ -158,8 +158,11 @@ namespace githubsim {
                         fields.merge(publish(run, document));
                     } else if (run.file == "restore.yml") {
                         const auto point = document.at("target").get<std::string>();
-                        require(refs.at(point) == document.at("commit").get<std::string>(), "rollback point moved");
-                        head = refs.at(point);
+                        const auto commit = document.at("commit").get<std::string>();
+                        if (head != commit) {
+                            require(refs.at(point) == commit, "rollback point moved");
+                            head = commit;
+                        }
                         fields.merge(Fields{{"outcome", "restored"}, {"target", point}, {"commit", head}});
                         sim.event("restore", {{"target", point}, {"head", head}});
                     } else {
