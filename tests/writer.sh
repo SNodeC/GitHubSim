@@ -33,12 +33,21 @@ sql=(mariadb --no-defaults --socket="$state/db.sock" -N -B simulation -e)
 deadline=$((SECONDS+240))
 case $scenario in
   restore)
-    until (( $("${sql[@]}" 'SELECT COUNT(*) FROM rollback_points' 2>/dev/null || echo 0) >= 2 )); do
-        (( SECONDS < deadline )); kill -0 "$launcher"; sleep 1
-    done
-    point=$("${sql[@]}" 'SELECT name FROM rollback_points ORDER BY id DESC LIMIT 1 OFFSET 1')
     "${http[@]}" -c "$state/cookies" -b "$state/cookies" -L "$origin/" >/dev/null
-    "${http[@]}" -b "$state/cookies" -H "Origin: $origin" --json "$(jq -nc --arg target "$point" '{target:$target}')" "$origin/api/restore" >/dev/null
+    status=409
+    while [[ $status == 409 ]]; do
+        (( SECONDS < deadline )); kill -0 "$launcher"
+        point=$("${http[@]}" "$origin/api/v1/status.json" | jq -r '.rollback_points | .[-2] // empty')
+        if [[ -n $point ]]; then
+            status=$("${http[@]}" --no-fail -b "$state/cookies" -H "Origin: $origin" \
+                --json "$(jq -nc --arg target "$point" '{target:$target}')" -o "$state/restore-response" -w '%{http_code}' "$origin/api/restore")
+            if [[ $status == 409 ]]; then
+                jq -e '.message=="rotation in progress" or .message=="ineligible rollback point"' "$state/restore-response" >/dev/null
+            fi
+        fi
+        if [[ $status == 409 ]]; then sleep .2; fi
+    done
+    [[ $status == 200 ]]
     until rg -q '"event":"restore"' "$state/events.jsonl" && [[ $("${sql[@]}" 'SELECT status FROM restores ORDER BY id DESC LIMIT 1') == restored ]]; do
         (( SECONDS < deadline )); kill -0 "$launcher"; sleep 1
     done
