@@ -6,7 +6,36 @@
 #include <web/http/tls/in/Client.h>
 
 namespace githubsim {
-    void CoreCi::request(const std::string& path, const Fields& fields, Receive receive, unsigned retry) const {
+    void CoreCi::request(const std::string& path, const Fields& fields, Receive receive) const {
+        const auto body = encode(fields), stamp = std::to_string(epochSeconds());
+        post(path,
+             body,
+             {{"Content-Type", "application/x-www-form-urlencoded"},
+              {"X-CoreCI-Timestamp", stamp},
+              {"X-CoreCI-Signature-256", mac(secret, stamp + "." + body)}},
+             std::move(receive));
+    }
+
+    void CoreCi::completed(const std::string& webhook, const Run& run) {
+        if (run.file == "publish.yml" && !webhook.empty()) {
+            auto record = run.api();
+            record["path"] = ".github/workflows/" + run.file;
+            const auto body =
+                Json{{"action", "completed"}, {"repository", {{"full_name", run.repository.name}}}, {"workflow_run", record}}.dump();
+            const auto delivery = std::to_string(run.id) + "-" + std::to_string(run.attempt);
+            post("/api/v1/github/webhook",
+                 body,
+                 {{"Content-Type", "application/json"},
+                  {"X-GitHub-Event", "workflow_run"},
+                  {"X-GitHub-Delivery", delivery},
+                  {"X-Hub-Signature-256", mac(webhook, body)}},
+                 [this, id = run.id](const Reply& reply) {
+                     sim.event("workflow_run.completed", {{"run", id}, {"http", reply.code}});
+                 });
+        }
+    }
+
+    void CoreCi::post(const std::string& path, const std::string& body, const Fields& headers, Receive receive, unsigned retry) const {
         using Client = web::http::tls::in::Client;
 
         struct Exchange {
@@ -14,40 +43,32 @@ namespace githubsim {
             bool verified = false;
         };
 
-        auto exchange = std::make_shared<Exchange>();
+        auto exchange = std::make_shared<Exchange>(std::move(receive));
 
-        auto done = [this, exchange, path, fields, retry](const Reply& reply) {
+        auto done = [this, exchange, path, body, headers, retry](const Reply& reply) {
             if (exchange->receive) {
                 auto f = std::move(exchange->receive);
                 if ((reply.code == 0 || reply.code == 503) && retry < 3) {
-                    core::timer::Timer::singleshotTimer(
-                        [this, path, fields, retry, f] {
-                            request(path, fields, f, retry + 1);
-                        },
-                        1 << (retry * 2));
+                    auto resend = std::bind_front(&CoreCi::post, this, path, body, headers, std::move(f), retry + 1);
+                    core::timer::Timer::singleshotTimer(std::move(resend), 1 << (retry * 2));
                 } else {
                     f(reply);
                 }
             }
         };
-        exchange->receive = std::move(receive);
-
-        const auto body = encode(fields);
 
         const Client client(
             "",
-            [this, exchange, done, path, body](const auto& req) {
+            [this, exchange, done, path, body, headers](const auto& req) {
                 if (exchange->verified) {
                     req->method = "POST";
                     req->url = path;
                     req->host("localhost:" + std::to_string(port));
                     req->set("Connection", "close");
 
-                    const auto stamp = std::to_string(epochSeconds());
-                    req->set("Content-Type", "application/x-www-form-urlencoded");
-                    req->set("X-CoreCI-Timestamp", stamp);
-                    req->set("X-CoreCI-Signature-256", mac(secret, stamp + "." + body));
-
+                    for (const auto& [key, value] : headers) {
+                        req->set(key, value);
+                    }
                     req->send(
                         body,
                         [done](const auto&, const auto& res) {

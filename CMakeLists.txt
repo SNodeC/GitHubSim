@@ -64,6 +64,11 @@ foreach(scenario_port IN ITEMS deterministic,20443 snode-failure,20453)
     )
     set_tests_properties(registry-${scenario} PROPERTIES TIMEOUT 480)
 endforeach()
+add_test(NAME registry-restart
+         COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/registry.sh" deterministic
+                 20503 "${CMAKE_BINARY_DIR}" true
+)
+set_tests_properties(registry-restart PROPERTIES TIMEOUT 480)
 foreach(scenario_port IN ITEMS transient,20473 terminal,20483 restore,20493)
     string(REPLACE "," ";" pair "${scenario_port}")
     list(GET pair 0 scenario)

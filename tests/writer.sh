@@ -6,7 +6,9 @@ build=$(dirname "$binary")
 log="$build/test-writer-$scenario.log"
 profile=$scenario
 if [[ $scenario == restore ]]; then profile=deterministic; fi
-"$root/scripts/run-coreci.sh" --scenario "$profile" --base-port "$base" --simulator "$binary" --keep >"$log" 2>&1 &
+args=()
+if [[ -n ${CORECI_TEST_DAEMON:-} ]]; then args+=(--daemon "$CORECI_TEST_DAEMON"); fi
+"$root/scripts/run-coreci.sh" "${args[@]}" --scenario "$profile" --base-port "$base" --simulator "$binary" --keep >"$log" 2>&1 &
 launcher=$!
 state=
 ok=false

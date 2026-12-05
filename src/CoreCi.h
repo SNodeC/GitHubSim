@@ -10,6 +10,7 @@ namespace githubsim {
 
         void routes(express::Router& router, const std::string& origin, const Key& key);
         void phase(Run& run, Finished done);
+        void completed(const std::string& webhook, const Run& run);
 
     private:
         Simulator& sim;
@@ -28,7 +29,8 @@ namespace githubsim {
         static Fields owner(const Run& run);
         static Json artifact(const Run& run, const Json& input);
 
-        void request(const std::string& path, const Fields& fields, Receive receive, unsigned retry = 0) const;
+        void request(const std::string& path, const Fields& fields, Receive receive) const;
+        void post(const std::string& path, const std::string& body, const Fields& headers, Receive receive, unsigned retry = 0) const;
         void claim(Run& run, const std::string& path, const Fields& fields, Finished done);
         void report(Run& run, Fields fields, Finished done);
         Fields publish(const Run& run, const Json& plan);

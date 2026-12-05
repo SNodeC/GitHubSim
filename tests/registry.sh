@@ -4,16 +4,29 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 scenario=$1
 base=$2
 build=$3
-log="$build/test-$scenario.log"
+log="$build/test-$scenario-$base.log"
 trace=(--trace)
 if nm -D "$build/githubsim" | rg '__asan_init' >/dev/null; then
     trace=()
 fi
-"$root/scripts/run-coreci.sh" --simulator "$build/githubsim" --scenario "$scenario" --base-port "$base" --keep "${trace[@]}" >"$log" 2>&1 &
+restart=${4:-false}
+args=()
+profile=$scenario
+if $restart; then
+    # Leave time to interrupt a claimed job while other jobs share the wave.
+    profile="$build/registry-restart.conf"
+    cp "$root/scenarios/$scenario.conf" "$profile"
+    echo 'phase-ms="*tools/build.py*:1400,*apt-get update*:1400"' >> "$profile"
+    args=(--slots 4)
+fi
+if [[ -n ${CORECI_TEST_DAEMON:-} ]]; then args+=(--daemon "$CORECI_TEST_DAEMON"); fi
+"$root/scripts/run-coreci.sh" "${args[@]}" --simulator "$build/githubsim" --scenario "$profile" --base-port "$base" --keep "${trace[@]}" >"$log" 2>&1 &
 launcher=$!
 state=
+simulator_pid=
 succeeded=false
 cleanup(){
+    if [[ -n $simulator_pid ]]; then kill -CONT "$simulator_pid" 2>/dev/null || true; fi
     kill -TERM "$launcher" 2>/dev/null || true
     wait "$launcher" || true
     if [[ -d $state ]] && rg -q 'ERROR: (Address|Leak)Sanitizer|runtime error:' "$state"/{coreci,simulator}.log; then
@@ -41,6 +54,33 @@ while IFS=/ read -r owner name; do
     tag=$(git -C "$repo" tag --list | rg '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
     git -C "$repo" show origin/HEAD:ci/packages.json | jq -r --arg version "${tag#v}" '.package as $pkg | .targets[] | [$pkg,$version,.] | join("/")'
 done | sort > "$state/expected"
+if $restart; then
+    simulator_pid=$(pgrep -P "$launcher" -x githubsim)
+    for kind in build publication; do
+        deadline=$((SECONDS+140))
+        restarted=false
+        until $restarted || ((SECONDS>=deadline)); do
+            if "${http[@]}" "$origin/api/v1/status.json" -o "$state/status" 2>/dev/null &&
+               jq -e --arg k "$kind" '.slots[]|select(.kind==$k and .stage=="running")' "$state/status" >/dev/null; then
+                kill -STOP "$simulator_pid"
+                if "${http[@]}" "$origin/api/v1/status.json" -o "$state/status" &&
+                   jq -e --arg k "$kind" '.slots[]|select(.kind==$k and .stage=="running")' "$state/status" >/dev/null; then
+                    before=$(pgrep -P "$launcher" -x core-ci)
+                    kill -USR1 "$launcher"
+                    until [[ $(pgrep -P "$launcher" -x core-ci || true) != "$before" ]] && curl --noproxy '*' -s --max-time 1 --cacert "$state/test.crt" "$origin/api/v1/status.json" >/dev/null; do
+                        ((SECONDS<deadline)) || exit 1
+                        sleep .05
+                    done
+                    echo "Restart during $kind: $before -> $(pgrep -P "$launcher" -x core-ci)"
+                    restarted=true
+                fi
+                kill -CONT "$simulator_pid"
+            fi
+            sleep .05
+        done
+        $restarted || exit 1
+    done
+fi
 complete=false
 deadline=$((SECONDS+400))
 until $complete || ((SECONDS>=deadline)); do
@@ -69,6 +109,9 @@ jq -en --slurpfile event "$state/events.jsonl" --slurpfile status "$state/status
     ([$event[]|select(.event=="report" and .http==200 and .fields.status=="finished")|.run]|sort)==$claimed and
     ([$event[]|select(.event=="report" and .fields.status!="finished")]|length)==0 and
     ([$event[]|select(.event=="run_created")|.id]|unique)==$claimed and
+    ([$event[]|select(.event=="claim")|.id]|sort) == ([$event[]|select(.event=="claim")|.id]|unique) and
+    ([$event[]|select(.event=="workflow_run.completed" and .http==200)|.run]|sort) ==
+        ([$event[]|select(.event=="outcome" and (.inputs|has("publication_id")))|.run]|sort) and
     $built==$published and
     ([$status[0].items[]|select(.state=="published")|.request]|unique)==$published and
     ([$status[0].items[]|select(.state=="failed")|.request]|unique)==$failed' >/dev/null

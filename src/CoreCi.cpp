@@ -61,9 +61,8 @@ namespace githubsim {
         , secret(std::move(secret))
         , failure(std::move(failure)) {
         require(this->failure == "artifact-unavailable" || this->failure == "artifact-invalid", "unknown publication failure class");
-        const std::string workflowRepo = "SNodeC/Packages";
         const auto& packages = sim.loadRepository(root / "Packages",
-                                                  workflowRepo,
+                                                  "SNodeC/Packages",
                                                   {"ci/registry.json",
                                                    "ci/targets.json",
                                                    ".github/workflows/build.yml",
