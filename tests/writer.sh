@@ -33,6 +33,9 @@ sql=(mariadb --no-defaults --socket="$state/db.sock" -N -B simulation -e)
 deadline=$((SECONDS+240))
 case $scenario in
   restore)
+    until "${http[@]}" "$origin/api/v1/status.json" 2>/dev/null | jq -e '.rollback_points | length >= 2' >/dev/null; do
+        (( SECONDS < deadline )); kill -0 "$launcher"; sleep .2
+    done
     "${http[@]}" -c "$state/cookies" -b "$state/cookies" -L "$origin/" >/dev/null
     status=409
     while [[ $status == 409 ]]; do
