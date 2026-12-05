@@ -91,7 +91,7 @@ PYCLIENT
 base="$origin/repos/SNodeC/Packages/actions"
 workflow="$base/workflows/build.yml"
 for n in 1 2 3 4 5; do
-    json=$(jq -cn --arg id "b.api-$n" '{ref:"main",return_run_details:true,inputs:{request_id:$id,attempt:"1",title:"Shared caption · attempt 1"}}')
+    json=$(jq -cn --arg id "arm.api-$n" '{ref:"main",return_run_details:true,inputs:{request_id:$id,target:"debian-trixie-armhf",attempt:"1",title:"Shared caption · attempt 1"}}')
     "${api[@]}" -f --json "$json" "$workflow/dispatches" | jq -e --argjson id "$n" '.workflow_run_id==$id' >/dev/null
 done
 url="$workflow/runs?per_page=2&event=workflow_dispatch&branch=main"
