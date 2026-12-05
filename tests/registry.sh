@@ -100,6 +100,9 @@ until $complete || ((SECONDS>=deadline)); do
 done
 $complete || { jq '[.items[]|{state,reason}]|group_by(.)|map([.[0],length])' "$state/status"; exit 1; }
 jq -r '.items[].id' "$state/status" | sort | diff -u "$state/expected" -
+until jq -es '([.[]|select(.event=="run_created")]|length) == ([.[]|select(.event=="workflow_run.completed")]|length)' "$state/events.jsonl" >/dev/null; do
+    (( SECONDS < deadline )); kill -0 "$launcher"; sleep .2
+done
 jq -en --slurpfile event "$state/events.jsonl" --slurpfile status "$state/status" '
     ([$event[]|select(.event=="publication")|.items[]|select(.outcome=="published")|.request]|unique) as $published |
     ([$event[]|select(.event=="report" and .http==200 and .fields.outcome=="failed")|.id]|unique) as $failed |
@@ -112,6 +115,8 @@ jq -en --slurpfile event "$state/events.jsonl" --slurpfile status "$state/status
     ([$event[]|select(.event=="claim")|.id]|sort) == ([$event[]|select(.event=="claim")|.id]|unique) and
     ([$event[]|select(.event=="workflow_run.completed" and .http==200)|.run]|sort) ==
         ([$event[]|select(.event=="outcome" and (.inputs|has("publication_id")))|.run]|sort) and
+    ([$event[]|select(.event=="workflow_run.completed" and .http==202 and .response=="ignored")|.run]|sort) ==
+        ([$event[]|select(.event=="outcome" and (.inputs|has("request_id")))|.run]|sort) and
     $built==$published and
     ([$status[0].items[]|select(.state=="published")|.request]|unique)==$published and
     ([$status[0].items[]|select(.state=="failed")|.request]|unique)==$failed' >/dev/null

@@ -17,7 +17,7 @@ namespace githubsim {
     }
 
     void CoreCi::completed(const std::string& webhook, const Run& run) {
-        if (run.file == "publish.yml" && !webhook.empty()) {
+        if (!webhook.empty()) {
             auto record = run.api();
             record["path"] = ".github/workflows/" + run.file;
             const auto body =
@@ -30,7 +30,7 @@ namespace githubsim {
                   {"X-GitHub-Delivery", delivery},
                   {"X-Hub-Signature-256", mac(webhook, body)}},
                  [this, id = run.id](const Reply& reply) {
-                     sim.event("workflow_run.completed", {{"run", id}, {"http", reply.code}});
+                     sim.event("workflow_run.completed", {{"run", id}, {"http", reply.code}, {"response", reply.body}});
                  });
         }
     }

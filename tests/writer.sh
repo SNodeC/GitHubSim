@@ -54,6 +54,10 @@ case $scenario in
     until rg -q '"event":"restore"' "$state/events.jsonl" && [[ $("${sql[@]}" 'SELECT status FROM restores ORDER BY id DESC LIMIT 1') == restored ]]; do
         (( SECONDS < deadline )); kill -0 "$launcher"; sleep 1
     done
+    until jq -es '([.[]|select(.event=="outcome" and (.inputs|has("restore_id")))|.run]) as $restores |
+        ($restores|length)==1 and any(.[]; .event=="workflow_run.completed" and .run==$restores[0] and .http==202 and .response=="ignored")' "$state/events.jsonl" >/dev/null; do
+        (( SECONDS < deadline )); kill -0 "$launcher"; sleep .2
+    done
     "${http[@]}" "$origin/api/v1/status.json" | jq -e '.paused' >/dev/null
     [[ $("${sql[@]}" "SELECT COUNT(*) FROM outputs o WHERE effective <> EXISTS(SELECT 1 FROM rollback_members m JOIN rollback_points p ON p.id=m.point_id WHERE p.name='$point' AND m.output_id=o.id)") == 0 ]]
     ;;
