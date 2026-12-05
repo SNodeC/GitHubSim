@@ -20,14 +20,14 @@ jobs:
       - name: Read the workflow and source checkouts
         run: |
           git clone --quiet https://github.com/SNodeC/Packages.git Packages
-          if git -C Packages show-ref --verify --quiet refs/remotes/origin/feat/contract-y; then
-            git -C Packages switch --detach origin/feat/contract-y
+          if git -C Packages show-ref --verify --quiet "refs/remotes/origin/${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"; then
+            git -C Packages switch --detach "refs/remotes/origin/${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           fi
           jq -r '.repositories[]' Packages/ci/registry.json | while IFS=/ read -r owner name; do
             git clone --quiet "https://github.com/$owner/$name.git" "$name"
           done
-          if git -C core-ci show-ref --verify --quiet refs/remotes/origin/feat/contract-y; then
-            git -C core-ci switch --detach origin/feat/contract-y
+          if git -C core-ci show-ref --verify --quiet "refs/remotes/origin/${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"; then
+            git -C core-ci switch --detach "refs/remotes/origin/${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           fi
       - name: Install SNode.C and the authentication client
         env:

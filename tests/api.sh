@@ -91,7 +91,7 @@ PYCLIENT
 base="$origin/repos/SNodeC/Packages/actions"
 workflow="$base/workflows/build.yml"
 for n in 1 2 3 4 5; do
-    json=$(jq -cn --arg id "b.api-$n" '{ref:"main",return_run_details:true,inputs:{request_id:$id,attempt:"1"}}')
+    json=$(jq -cn --arg id "b.api-$n" '{ref:"main",return_run_details:true,inputs:{request_id:$id,attempt:"1",title:"Shared caption · attempt 1"}}')
     "${api[@]}" -f --json "$json" "$workflow/dispatches" | jq -e --argjson id "$n" '.workflow_run_id==$id' >/dev/null
 done
 url="$workflow/runs?per_page=2&event=workflow_dispatch&branch=main"
@@ -105,7 +105,7 @@ until [[ -z $url ]]; do
     url=$(sed -nE 's/^[Ll]ink: <([^>]+)>; rel="next".*/\1/p' "$state/headers")
 done
 [[ $pages == 3 && $(paste -sd, "$state/ids") == 5,4,3,2,1 ]]
-"${api[@]}" -f "$base/runs/1" | jq -e '.display_title=="build b.api-1/1" and .run_attempt==1' >/dev/null
+"${api[@]}" -f "$base/runs/1" | jq -e '.display_title=="Shared caption · attempt 1" and .run_attempt==1' >/dev/null
 [[ $("${api[@]}" -X POST "$base/runs/1/cancel" -o /dev/null -w '%{http_code}') == 202 ]]
 [[ $("${api[@]}" -X POST "$base/runs/1/cancel" -o /dev/null -w '%{http_code}') == 409 ]]
 [[ $("${api[@]}" -X POST "$base/runs/1/rerun" -o /dev/null -w '%{http_code}') == 201 ]]

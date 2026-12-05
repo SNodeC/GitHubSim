@@ -45,7 +45,8 @@ namespace githubsim {
                     const Key& key,
                     const std::string& appId,
                     const std::string& installationId,
-                    std::function<void(Run&, Finished)> phase);
+                    std::function<void(Run&, Finished)> phase,
+                    std::function<void(const Run&)> completed);
         bool fails(const Run& run) const;
         void event(std::string name, Json facts = {});
 
@@ -57,6 +58,7 @@ namespace githubsim {
         std::map<std::string, Repository> repos;
         std::map<uint64_t, std::deque<Run>> runs;
         std::function<void(Run&, Finished)> onPhase;
+        std::function<void(const Run&)> onCompleted;
         std::map<std::string, int64_t> tokens;
         void advance(Run& run);
         void finish(Run& run, const std::string& conclusion);

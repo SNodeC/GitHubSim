@@ -56,6 +56,7 @@ int main(int argc, char** argv) {
                                             {"ca-cert-file", ""},
                                             {"test-key", ""},
                                             {"callback-secret-file", ""},
+                                            {"webhook-secret-file", ""},
                                             {"event-log", "events.jsonl"},
                                             {"seed", "1"},
                                             {"phase-jitter", "15"},
@@ -95,11 +96,14 @@ int main(int argc, char** argv) {
                                  "://localhost:" + std::to_string(secure ? tlsConfig->Local::getPort() : httpConfig->Local::getPort());
 
             auto key = readKey(get("test-key"));
-            std::ifstream input(get("callback-secret-file"));
-            std::string secret;
-            std::getline(input, secret);
-            require(!secret.empty(), "missing test callback secret");
-
+            const auto readSecret = [&](const std::string& name) {
+                std::ifstream input(get(name));
+                std::string value;
+                std::getline(input, value);
+                require(!value.empty(), "missing " + name);
+                return value;
+            };
+            const auto webhook = get("webhook-secret-file").empty() ? "" : readSecret("webhook-secret-file");
             Timing timing;
             timing.delayMin = number(get("api-min-ms"), 3600000);
             timing.delayMax = number(get("api-max-ms"), 3600000);
@@ -118,14 +122,15 @@ int main(int argc, char** argv) {
             timing.failures = rules(get("fail-rules"), 100);
 
             auto& sim = simulator.emplace(timing, origin, get("event-log"));
-            profile.emplace(sim, get("checkouts"), cb.port, get("ca-cert-file"), secret, get("publication-failure"));
+            profile.emplace(
+                sim, get("checkouts"), cb.port, get("ca-cert-file"), readSecret("callback-secret-file"), get("publication-failure"));
 
             express::Router router;
             sim.middleware(router);
             profile->routes(router, origin, key);
-            sim.routes(router, key, get("app-id"), get("installation-id"), [&profile](Run& run, Finished done) {
-                profile->phase(run, std::move(done));
-            });
+            const auto phase = std::bind_front(&CoreCi::phase, &*profile);
+            const auto completed = std::bind_front(&CoreCi::completed, &*profile, webhook);
+            sim.routes(router, key, get("app-id"), get("installation-id"), phase, completed);
 
             router.use([](const Req&, const Res& res) {
                 answer(res, 404, {{"message", "not found"}});

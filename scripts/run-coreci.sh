@@ -94,6 +94,7 @@ callback-url="$dashboard"
 ca-cert-file="$state/test.crt"
 test-key="$state/test.key"
 callback-secret-file="$state/callback"
+webhook-secret-file="$state/webhook"
 event-log="$state/events.jsonl"
 CONF
 cat "$scenario" >>"$state/sim.conf"

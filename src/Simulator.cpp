@@ -144,6 +144,7 @@ namespace githubsim {
         if (run.status != "completed") {
             run.status = "completed";
             run.conclusion = conclusion;
+            onCompleted(run);
             event("outcome", {{"run", run.id}, {"conclusion", conclusion}, {"attempt", run.attempt}, {"inputs", run.inputs}});
         }
     }
@@ -186,8 +187,10 @@ namespace githubsim {
                            const Key& key,
                            const std::string& appId,
                            const std::string& installationId,
-                           std::function<void(Run&, Finished)> phase) {
+                           std::function<void(Run&, Finished)> phase,
+                           std::function<void(const Run&)> completed) {
         onPhase = std::move(phase);
+        onCompleted = std::move(completed);
 
         router.post("/app/installations/" + installationId + "/access_tokens", [this, appId, key](const Req& req, const Res& res) {
             bool valid = false;
@@ -302,6 +305,7 @@ namespace githubsim {
             auto id = runs.size() + 1;
             auto& run = runs[id].emplace_back(Run{id, r, wf, file, r.branch, wf.display(inputs), "queued", {}, inputs, {file, r.name}});
 
+            run.inputs.erase("title");
             event("dispatch", {{"run", id}, {"file", file}, {"inputs", inputs}});
             event("run_created", run.api());
 

@@ -6,7 +6,9 @@ build=$(dirname "$binary")
 log="$build/test-writer-$scenario.log"
 profile=$scenario
 if [[ $scenario == restore ]]; then profile=deterministic; fi
-"$root/scripts/run-coreci.sh" --scenario "$profile" --base-port "$base" --simulator "$binary" --keep >"$log" 2>&1 &
+args=()
+if [[ -n ${CORECI_TEST_DAEMON:-} ]]; then args+=(--daemon "$CORECI_TEST_DAEMON"); fi
+"$root/scripts/run-coreci.sh" "${args[@]}" --scenario "$profile" --base-port "$base" --simulator "$binary" --keep >"$log" 2>&1 &
 launcher=$!
 state=
 ok=false
@@ -31,14 +33,30 @@ sql=(mariadb --no-defaults --socket="$state/db.sock" -N -B simulation -e)
 deadline=$((SECONDS+240))
 case $scenario in
   restore)
-    until (( $("${sql[@]}" 'SELECT COUNT(*) FROM rollback_points' 2>/dev/null || echo 0) >= 2 )); do
-        (( SECONDS < deadline )); kill -0 "$launcher"; sleep 1
+    until "${http[@]}" "$origin/api/v1/status.json" 2>/dev/null | jq -e '.rollback_points | length >= 2' >/dev/null; do
+        (( SECONDS < deadline )); kill -0 "$launcher"; sleep .2
     done
-    point=$("${sql[@]}" 'SELECT name FROM rollback_points ORDER BY id DESC LIMIT 1 OFFSET 1')
     "${http[@]}" -c "$state/cookies" -b "$state/cookies" -L "$origin/" >/dev/null
-    "${http[@]}" -b "$state/cookies" -H "Origin: $origin" --json "$(jq -nc --arg target "$point" '{target:$target}')" "$origin/api/restore" >/dev/null
+    status=409
+    while [[ $status == 409 ]]; do
+        (( SECONDS < deadline )); kill -0 "$launcher"
+        point=$("${http[@]}" "$origin/api/v1/status.json" | jq -r '.rollback_points | .[-2] // empty')
+        if [[ -n $point ]]; then
+            status=$("${http[@]}" --no-fail -b "$state/cookies" -H "Origin: $origin" \
+                --json "$(jq -nc --arg target "$point" '{target:$target}')" -o "$state/restore-response" -w '%{http_code}' "$origin/api/restore")
+            if [[ $status == 409 ]]; then
+                jq -e '.message=="rotation in progress" or .message=="ineligible rollback point"' "$state/restore-response" >/dev/null
+            fi
+        fi
+        if [[ $status == 409 ]]; then sleep .2; fi
+    done
+    [[ $status == 200 ]]
     until rg -q '"event":"restore"' "$state/events.jsonl" && [[ $("${sql[@]}" 'SELECT status FROM restores ORDER BY id DESC LIMIT 1') == restored ]]; do
         (( SECONDS < deadline )); kill -0 "$launcher"; sleep 1
+    done
+    until jq -es '([.[]|select(.event=="outcome" and (.inputs|has("restore_id")))|.run]) as $restores |
+        ($restores|length)==1 and any(.[]; .event=="workflow_run.completed" and .run==$restores[0] and .http==202 and .response=="ignored")' "$state/events.jsonl" >/dev/null; do
+        (( SECONDS < deadline )); kill -0 "$launcher"; sleep .2
     done
     "${http[@]}" "$origin/api/v1/status.json" | jq -e '.paused' >/dev/null
     [[ $("${sql[@]}" "SELECT COUNT(*) FROM outputs o WHERE effective <> EXISTS(SELECT 1 FROM rollback_members m JOIN rollback_points p ON p.id=m.point_id WHERE p.name='$point' AND m.output_id=o.id)") == 0 ]]
