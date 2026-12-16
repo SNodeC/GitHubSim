@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(GitHubSim LANGUAGES CXX)
+project(GitHubSim VERSION 1.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -8,7 +8,7 @@ find_package(
     COMPONENTS http-server-express-tls-in http-server-express-legacy-in
                http-client net-in-stream-tls
 )
-find_package(snodec-auth REQUIRED)
+find_package(snodec-auth 2.2.0 REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GIT REQUIRED IMPORTED_TARGET libgit2)
 pkg_check_modules(YAML REQUIRED IMPORTED_TARGET yaml-0.1)
